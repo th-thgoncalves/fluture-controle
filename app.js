@@ -450,3 +450,9 @@ document.addEventListener("DOMContentLoaded", () => {
   renderTudo();
   initServiceWorker();
 });
+
+function salvar() {
+  localStorage.setItem(LS_KEY, JSON.stringify(db));
+  renderTudo();
+  syncToCloud(); // ← adicionar esta linha
+}
