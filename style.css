@@ -308,3 +308,53 @@ tfoot td {
     font-size: 1.1rem;
   }
 }
+
+
+/* ===== Status da nuvem no topo ===== */
+.topbar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.cloud-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--dourado-claro);
+  background: rgba(0, 0, 0, 0.25);
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 158, 74, 0.5);
+}
+.cloud-status .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9ca3af;
+  display: inline-block;
+}
+.cloud-status .dot.ok { background: #22c55e; }
+.cloud-status .dot.off { background: #ef4444; }
+.cloud-status .dot.sync { background: #f59e0b; animation: pulse 1s infinite; }
+.cloud-status .dot.warn { background: #eab308; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Botões extras da nuvem no painel */
+.cloud-bar {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(201, 158, 74, 0.4);
+}
+.btn-outline {
+  background: transparent !important;
+  color: var(--dourado-claro) !important;
+  border: 1px solid var(--dourado) !important;
+}
