@@ -1,0 +1,24 @@
+{
+  "name": "Fluture Semijoias — Controle",
+  "short_name": "Fluture",
+  "description": "Controle de vendas e lucro das semijoias Fluture",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#4a0e17",
+  "theme_color": "#4a0e17",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='36' fill='%234a0e17'/><text x='50%' y='54%' font-size='110' dominant-baseline='middle' text-anchor='middle'>💎</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%234a0e17'/><text x='50%' y='54%' font-size='300' dominant-baseline='middle' text-anchor='middle'>💎</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

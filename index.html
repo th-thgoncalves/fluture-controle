@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4a0e17" />
+  <title>Fluture Semijoias — Controle</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='36' fill='%234a0e17'/><text x='50%' y='54%' font-size='110' dominant-baseline='middle' text-anchor='middle'>💎</text></svg>" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Fluture Semijoias <small>Controle de Vendas &amp; Lucro</small></h1>
+    <nav class="tabs">
+      <button data-tab="dashboard" class="active">Painel</button>
+      <button data-tab="vendas">Vendas</button>
+      <button data-tab="pecas">Peças</button>
+      <button data-tab="lotes">Lotes / Uber</button>
+      <button data-tab="custos">Custos</button>
+      <button data-tab="config">Configurações</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- PAINEL -->
+    <section id="dashboard" class="tab active">
+      <div class="cards">
+        <div class="card"><span>Lucro hoje</span><strong id="kpi-hoje">R$ 0,00</strong></div>
+        <div class="card"><span>Lucro no mês</span><strong id="kpi-mes">R$ 0,00</strong></div>
+        <div class="card"><span>Lucro total</span><strong id="kpi-total">R$ 0,00</strong></div>
+        <div class="card"><span>Faturamento total</span><strong id="kpi-faturamento">R$ 0,00</strong></div>
+        <div class="card"><span>Custos totais</span><strong id="kpi-custos">R$ 0,00</strong></div>
+        <div class="card"><span>Margem líquida</span><strong id="kpi-margem">0,00%</strong></div>
+      </div>
+      <h2>Últimas vendas</h2>
+      <table id="tabela-ultimas-vendas">
+        <thead><tr><th>Data</th><th>Peça</th><th>Cliente</th><th>Valor</th><th>Lucro líq.</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="backup-bar">
+        <button class="btn" id="btn-export-json">⬇️ Exportar backup (JSON)</button>
+        <label class="btn-import">⬆️ Importar backup
+          <input type="file" id="input-import-json" accept="application/json" hidden />
+        </label>
+        <button class="btn" id="btn-export-csv">📄 Exportar vendas (CSV)</button>
+      </div>
+    </section>
+
+    <!-- VENDAS -->
+    <section id="vendas" class="tab">
+      <h2>Nova venda</h2>
+      <form id="form-venda" class="form-grid">
+        <label>Peça (código)<select id="venda-peca" required></select></label>
+        <label>Cliente<input id="venda-cliente" required /></label>
+        <label>Data<input id="venda-data" type="date" required /></label>
+        <label>Valor vendido (R$)<input id="venda-valor" type="number" step="0.01" required /></label>
+        <label>Modalidade
+          <select id="venda-modalidade">
+            <option value="Pix">Pix</option>
+            <option value="Cartão">Cartão</option>
+            <option value="Link">Link</option>
+            <option value="Dinheiro">Dinheiro</option>
+          </select>
+        </label>
+        <label>Taxa aplicada (%)<input id="venda-taxa" type="number" step="0.01" /></label>
+        <label>Embalagem (R$)<input id="venda-embalagem" type="number" step="0.01" value="0" /></label>
+        <button type="submit">Salvar venda</button>
+      </form>
+
+      <h2>Vendas registradas</h2>
+      <table id="tabela-vendas">
+        <thead>
+          <tr>
+            <th>Data</th><th>Cód.</th><th>Peça</th><th>Cliente</th>
+            <th>Valor</th><th>Modalidade</th><th>Taxa</th><th>Embal.</th>
+            <th>Lucro líq.</th><th>Ações</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4"><strong>Total</strong></td>
+            <td id="total-vendas-valor"></td>
+            <td colspan="3"></td>
+            <td id="total-vendas-lucro"></td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+
+    <!-- PEÇAS -->
+    <section id="pecas" class="tab">
+      <h2>Nova peça</h2>
+      <form id="form-peca" class="form-grid">
+        <label>Código<input id="peca-codigo" required placeholder="RL40" /></label>
+        <label>Nome<input id="peca-nome" required /></label>
+        <label>Custo da peça (R$)<input id="peca-custo" type="number" step="0.01" required /></label>
+        <label>Preço sugerido (R$)<input id="peca-preco" type="number" step="0.01" required /></label>
+        <label>Data da compra<input id="peca-data" type="date" /></label>
+        <label>Lote (opcional)<select id="peca-lote"><option value="">— sem lote —</option></select></label>
+        <button type="submit">Salvar peça</button>
+      </form>
+
+      <h2>Peças cadastradas</h2>
+      <table id="tabela-pecas">
+        <thead>
+          <tr>
+            <th>Cód.</th><th>Nome</th><th>Custo</th><th>Preço sug.</th>
+            <th>Custo real (c/ frete)</th><th>Vendida?</th><th>Ações</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <!-- LOTES -->
+    <section id="lotes" class="tab">
+      <h2>Novo lote de compra (rateio de Uber/frete)</h2>
+      <form id="form-lote" class="form-grid">
+        <label>Descrição<input id="lote-desc" required placeholder="Fornecedor X - 21/12" /></label>
+        <label>Data<input id="lote-data" type="date" required /></label>
+        <label>Frete total (R$)<input id="lote-frete" type="number" step="0.01" value="0" /></label>
+        <label>Qtd. peças<input id="lote-qtd" type="number" min="1" value="1" required /></label>
+        <button type="submit">Salvar lote</button>
+      </form>
+
+      <h2>Lotes cadastrados</h2>
+      <table id="tabela-lotes">
+        <thead><tr><th>Data</th><th>Descrição</th><th>Frete</th><th>Qtd.</th><th>Frete/peça</th><th>Ações</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <!-- CUSTOS -->
+    <section id="custos" class="tab">
+      <h2>Novo custo avulso</h2>
+      <form id="form-custo" class="form-grid">
+        <label>Data<input id="custo-data" type="date" required /></label>
+        <label>Tipo
+          <select id="custo-tipo">
+            <option>Folheto</option>
+            <option>Caixinha</option>
+            <option>Uber</option>
+            <option>Outro</option>
+          </select>
+        </label>
+        <label>Descrição<input id="custo-desc" /></label>
+        <label>Valor (R$)<input id="custo-valor" type="number" step="0.01" required /></label>
+        <button type="submit">Salvar custo</button>
+      </form>
+
+      <h2>Custos cadastrados</h2>
+      <table id="tabela-custos">
+        <thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th>Ações</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <!-- CONFIGURAÇÕES -->
+    <section id="config" class="tab">
+      <h2>Taxas por modalidade (%)</h2>
+      <form id="form-config" class="form-grid">
+        <label>Pix (%)<input id="taxa-Pix" type="number" step="0.01" value="0" /></label>
+        <label>Cartão (%)<input id="taxa-Cartão" type="number" step="0.01" value="3" /></label>
+        <label>Link (%)<input id="taxa-Link" type="number" step="0.01" value="3.5" /></label>
+        <label>Dinheiro (%)<input id="taxa-Dinheiro" type="number" step="0.01" value="0" /></label>
+        <label>Embalagem padrão (R$)<input id="config-embalagem" type="number" step="0.01" value="0" /></label>
+        <button type="submit">Salvar configurações</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
