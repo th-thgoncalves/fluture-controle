@@ -1,9 +1,16 @@
 /* =========================================================
-   FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO (app.js)
-   Dados salvos no navegador (localStorage) + Backup JSON/CSV
+   FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
    ========================================================= */
 
+/* ====== 1. CONFIGURAÇÃO DA NUVEM ======
+   Cole abaixo a URL do seu Web App do Google Apps Script
+   (ela termina com /exec e deve estar implantada como "Qualquer pessoa").
+*/
+const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
+
+/* ====== 2. CONSTANTES E HELPERS ====== */
 const LS_KEY = "fluture_db_v1";
+const SYNC_DEBOUNCE_MS = 1200; // espera 1,2s após salvar antes de enviar à nuvem
 
 const brl = v =>
   (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -27,12 +34,16 @@ let db = {
   }
 };
 
-function salvar() {
+let syncTimer = null;
+let nuvemOnline = false;
+
+/* ====== 3. PERSISTÊNCIA LOCAL ====== */
+function salvarLocal() {
   localStorage.setItem(LS_KEY, JSON.stringify(db));
   renderTudo();
 }
 
-function carregar() {
+function carregarLocal() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (raw) {
@@ -48,24 +59,30 @@ function carregar() {
       };
     }
   } catch (e) {
-    console.warn("Erro ao carregar dados:", e);
+    console.warn("Erro ao carregar dados locais:", e);
   }
 }
 
-/* ====== ABAS ====== */
-function initTabs() {
-  document.querySelectorAll(".tabs button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
-      btn.classList.add("active");
-      const target = document.getElementById(btn.dataset.tab);
-      if (target) target.classList.add("active");
-    });
-  });
+/* Salva localmente e agenda sync com a nuvem */
+function salvar() {
+  salvarLocal();
+  agendarSyncNuvem();
 }
 
-/* ====== REGRAS DE CUSTO ====== */
+/* ====== 4. STATUS DA NUVEM ====== */
+function setStatusNuvem(estado, texto) {
+  const dot = document.getElementById("cloud-dot");
+  const txt = document.getElementById("cloud-text");
+  const box = document.getElementById("cloud-status");
+  if (!dot || !txt || !box) return;
+
+  dot.className = "dot " + estado; // .ok, .off, .sync, .warn
+  txt.textContent = texto;
+  box.title = texto;
+  nuvemOnline = estado === "ok";
+}
+
+/* ====== 5. REGRAS DE CUSTO ====== */
 function fretePorPeca(loteId) {
   const l = db.lotes.find(x => x.id === loteId);
   if (!l || !l.qtd) return 0;
@@ -80,13 +97,26 @@ function pecaVendida(pecaId) {
   return db.vendas.some(v => v.pecaId === pecaId);
 }
 
-/* ====== FORMULÁRIOS ====== */
+/* ====== 6. ABAS ====== */
+function initTabs() {
+  document.querySelectorAll(".tabs button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      btn.classList.add("active");
+      const alvo = document.getElementById(btn.dataset.tab);
+      if (alvo) alvo.classList.add("active");
+    });
+  });
+}
+
+/* ====== 7. FORMULÁRIOS ====== */
 function initForms() {
-  // Peça
+  /* Peça */
   document.getElementById("form-peca").addEventListener("submit", e => {
     e.preventDefault();
     const codigo = document.getElementById("peca-codigo").value.trim().toUpperCase();
-    if (!codigo) return alert("Informe o código.");
+    if (!codigo) return alert("Informe o código da peça.");
     if (db.pecas.some(p => p.codigo === codigo)) {
       return alert("Já existe uma peça com esse código.");
     }
@@ -97,13 +127,13 @@ function initForms() {
       custo: Number(document.getElementById("peca-custo").value) || 0,
       preco: Number(document.getElementById("peca-preco").value) || 0,
       loteId: document.getElementById("peca-lote").value || null,
-      dataCompra: document.getElementById("peca-data")?.value || hojeISO()
+      dataCompra: document.getElementById("peca-data").value || hojeISO()
     });
     e.target.reset();
     salvar();
   });
 
-  // Lote
+  /* Lote */
   document.getElementById("form-lote").addEventListener("submit", e => {
     e.preventDefault();
     db.lotes.push({
@@ -118,7 +148,7 @@ function initForms() {
     salvar();
   });
 
-  // Custo avulso
+  /* Custo avulso */
   document.getElementById("form-custo").addEventListener("submit", e => {
     e.preventDefault();
     db.custos.push({
@@ -133,7 +163,7 @@ function initForms() {
     salvar();
   });
 
-  // Configurações
+  /* Configurações */
   document.getElementById("form-config").addEventListener("submit", e => {
     e.preventDefault();
     db.config = {
@@ -147,13 +177,12 @@ function initForms() {
     alert("Configurações salvas!");
   });
 
-  // Modalidade -> taxa automática
+  /* Modalidade -> taxa automática */
   document.getElementById("venda-modalidade").addEventListener("change", e => {
-    const mod = e.target.value;
-    document.getElementById("venda-taxa").value = db.config[mod] ?? 0;
+    document.getElementById("venda-taxa").value = db.config[e.target.value] ?? 0;
   });
 
-  // Venda
+  /* Venda */
   document.getElementById("form-venda").addEventListener("submit", e => {
     e.preventDefault();
     const pecaId = document.getElementById("venda-peca").value;
@@ -181,7 +210,6 @@ function initForms() {
       taxa,
       embalagem,
       custoPeca: custo,
-      valorTaxa,
       lucroLiquido
     });
 
@@ -194,7 +222,7 @@ function initForms() {
   });
 }
 
-/* ====== EXCLUIR ====== */
+/* ====== 8. EXCLUIR ====== */
 window.excluirItem = function (tipo, id) {
   if (!confirm("Tem certeza que deseja excluir este registro?")) return;
   if (tipo === "venda") db.vendas = db.vendas.filter(x => x.id !== id);
@@ -204,170 +232,197 @@ window.excluirItem = function (tipo, id) {
   salvar();
 };
 
-/* ====== RENDERIZAÇÃO ====== */
+/* ====== 9. RENDERIZAÇÃO ====== */
 function renderTudo() {
   /* Selects */
   const selPeca = document.getElementById("venda-peca");
-  selPeca.innerHTML = '<option value="">— escolha —</option>';
-  db.pecas.forEach(p => {
-    if (!pecaVendida(p.id)) {
-      const opt = document.createElement("option");
-      opt.value = p.id;
-      opt.textContent = `${p.codigo} — ${p.nome} (${brl(p.preco)})`;
-      selPeca.appendChild(opt);
-    }
-  });
+  if (selPeca) {
+    selPeca.innerHTML = '<option value="">— escolha —</option>';
+    db.pecas.forEach(p => {
+      if (!pecaVendida(p.id)) {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = `${p.codigo} — ${p.nome} (${brl(p.preco)})`;
+        selPeca.appendChild(opt);
+      }
+    });
+  }
 
   const selLote = document.getElementById("peca-lote");
-  selLote.innerHTML = '<option value="">— sem lote —</option>';
-  db.lotes.forEach(l => {
-    const opt = document.createElement("option");
-    opt.value = l.id;
-    opt.textContent = `${l.desc} (${l.data})`;
-    selLote.appendChild(opt);
-  });
+  if (selLote) {
+    selLote.innerHTML = '<option value="">— sem lote —</option>';
+    db.lotes.forEach(l => {
+      const opt = document.createElement("option");
+      opt.value = l.id;
+      opt.textContent = `${l.desc} (${l.data})`;
+      selLote.appendChild(opt);
+    });
+  }
 
   /* Config inputs */
   ["Pix", "Cartão", "Link", "Dinheiro"].forEach(m => {
-    document.getElementById("taxa-" + m).value = db.config[m] ?? 0;
+    const el = document.getElementById("taxa-" + m);
+    if (el) el.value = db.config[m] ?? 0;
   });
-  document.getElementById("config-embalagem").value = db.config.embalagemPadrao ?? 0;
+  const elEmb = document.getElementById("config-embalagem");
+  if (elEmb) elEmb.value = db.config.embalagemPadrao ?? 0;
 
-  const modAtual = document.getElementById("venda-modalidade").value;
-  document.getElementById("venda-taxa").value = db.config[modAtual] ?? 0;
+  const modAtual = document.getElementById("venda-modalidade")?.value || "Pix";
+  const elTaxaVenda = document.getElementById("venda-taxa");
+  if (elTaxaVenda) elTaxaVenda.value = db.config[modAtual] ?? 0;
 
   /* Tabela Peças */
   const tbPecas = document.querySelector("#tabela-pecas tbody");
-  tbPecas.innerHTML = "";
-  db.pecas.forEach(p => {
-    const tr = document.createElement("tr");
-    const vendida = pecaVendida(p.id);
-    const nomeLote = p.loteId
-      ? (db.lotes.find(l => l.id === p.loteId)?.desc || "")
-      : "";
-    tr.innerHTML = `
-      <td>${p.codigo}</td>
-      <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote}</small>` : ""}</td>
-      <td>${brl(p.custo)}</td>
-      <td>${brl(p.preco)}</td>
-      <td>${brl(custoRealPeca(p))}</td>
-      <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
-      <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
-    `;
-    tbPecas.appendChild(tr);
-  });
+  if (tbPecas) {
+    tbPecas.innerHTML = "";
+    db.pecas.forEach(p => {
+      const tr = document.createElement("tr");
+      const vendida = pecaVendida(p.id);
+      const nomeLote = p.loteId
+        ? (db.lotes.find(l => l.id === p.loteId)?.desc || "")
+        : "";
+      tr.innerHTML = `
+        <td>${p.codigo}</td>
+        <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote}</small>` : ""}</td>
+        <td>${brl(p.custo)}</td>
+        <td>${brl(p.preco)}</td>
+        <td>${brl(custoRealPeca(p))}</td>
+        <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
+        <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
+      `;
+      tbPecas.appendChild(tr);
+    });
+  }
 
   /* Tabela Lotes */
   const tbLotes = document.querySelector("#tabela-lotes tbody");
-  tbLotes.innerHTML = "";
-  db.lotes.forEach(l => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>${l.data}</td>
-      <td>${l.desc}</td>
-      <td>${brl(l.frete)}</td>
-      <td>${l.qtd}</td>
-      <td>${brl(l.frete / (l.qtd || 1))}</td>
-      <td class="acoes"><button onclick="excluirItem('lote','${l.id}')">🗑️</button></td>
-    `;
-    tbLotes.appendChild(tr);
-  });
+  if (tbLotes) {
+    tbLotes.innerHTML = "";
+    db.lotes.forEach(l => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${l.data}</td>
+        <td>${l.desc}</td>
+        <td>${brl(l.frete)}</td>
+        <td>${l.qtd}</td>
+        <td>${brl(l.frete / (l.qtd || 1))}</td>
+        <td class="acoes"><button onclick="excluirItem('lote','${l.id}')">🗑️</button></td>
+      `;
+      tbLotes.appendChild(tr);
+    });
+  }
 
   /* Tabela Custos */
   const tbCustos = document.querySelector("#tabela-custos tbody");
-  tbCustos.innerHTML = "";
-  db.custos.forEach(c => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>${c.data}</td>
-      <td>${c.tipo}</td>
-      <td>${c.desc}</td>
-      <td>${brl(c.valor)}</td>
-      <td class="acoes"><button onclick="excluirItem('custo','${c.id}')">🗑️</button></td>
-    `;
-    tbCustos.appendChild(tr);
-  });
+  if (tbCustos) {
+    tbCustos.innerHTML = "";
+    db.custos.forEach(c => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${c.data}</td>
+        <td>${c.tipo}</td>
+        <td>${c.desc}</td>
+        <td>${brl(c.valor)}</td>
+        <td class="acoes"><button onclick="excluirItem('custo','${c.id}')">🗑️</button></td>
+      `;
+      tbCustos.appendChild(tr);
+    });
+  }
 
   /* Tabela Vendas */
   const tbVendas = document.querySelector("#tabela-vendas tbody");
-  tbVendas.innerHTML = "";
-  let totValor = 0, totLucro = 0;
+  if (tbVendas) {
+    tbVendas.innerHTML = "";
+    let totValor = 0, totLucro = 0;
 
-  db.vendas
-    .slice()
-    .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
-    .forEach(v => {
-      totValor += v.valor;
-      totLucro += v.lucroLiquido;
-      const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td>${v.data}</td>
-        <td>${v.pecaCodigo}</td>
-        <td>${v.pecaNome}</td>
-        <td>${v.cliente}</td>
-        <td>${brl(v.valor)}</td>
-        <td>${v.modalidade}</td>
-        <td>${pct(v.taxa)}</td>
-        <td>${brl(v.embalagem)}</td>
-        <td><strong>${brl(v.lucroLiquido)}</strong></td>
-        <td class="acoes"><button onclick="excluirItem('venda','${v.id}')">🗑️</button></td>
-      `;
-      tbVendas.appendChild(tr);
-    });
+    db.vendas
+      .slice()
+      .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
+      .forEach(v => {
+        totValor += Number(v.valor) || 0;
+        totLucro += Number(v.lucroLiquido) || 0;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${v.data}</td>
+          <td>${v.pecaCodigo}</td>
+          <td>${v.pecaNome}</td>
+          <td>${v.cliente}</td>
+          <td>${brl(v.valor)}</td>
+          <td>${v.modalidade}</td>
+          <td>${pct(v.taxa)}</td>
+          <td>${brl(v.embalagem)}</td>
+          <td><strong>${brl(v.lucroLiquido)}</strong></td>
+          <td class="acoes"><button onclick="excluirItem('venda','${v.id}')">🗑️</button></td>
+        `;
+        tbVendas.appendChild(tr);
+      });
 
-  document.getElementById("total-vendas-valor").textContent = brl(totValor);
-  document.getElementById("total-vendas-lucro").textContent = brl(totLucro);
+    const totVEl = document.getElementById("total-vendas-valor");
+    const totLEl = document.getElementById("total-vendas-lucro");
+    if (totVEl) totVEl.textContent = brl(totValor);
+    if (totLEl) totLEl.textContent = brl(totLucro);
+  }
 
   /* KPIs Painel */
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
 
-  const lucroHoje = db.vendas.filter(v => v.data === hoje)
-    .reduce((s, v) => s + v.lucroLiquido, 0);
+  const lucroHoje = db.vendas
+    .filter(v => v.data === hoje)
+    .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
 
-  const lucroMes = db.vendas.filter(v => (v.data || "").startsWith(mesAtual))
-    .reduce((s, v) => s + v.lucroLiquido, 0);
+  const lucroMes = db.vendas
+    .filter(v => (v.data || "").startsWith(mesAtual))
+    .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
 
-  const lucroTotal = db.vendas.reduce((s, v) => s + v.lucroLiquido, 0);
-  const faturamento = db.vendas.reduce((s, v) => s + v.valor, 0);
+  const lucroTotal = db.vendas.reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
+  const faturamento = db.vendas.reduce((s, v) => s + (Number(v.valor) || 0), 0);
+  const custosAvulsos = db.custos.reduce((s, c) => s + (Number(c.valor) || 0), 0);
+  const custosTotais =
+    db.vendas.reduce(
+      (s, v) =>
+        s +
+        (Number(v.custoPeca) || 0) +
+        (Number(v.embalagem) || 0) +
+        ((Number(v.valor) || 0) * (Number(v.taxa) || 0) / 100),
+      0
+    ) + custosAvulsos;
 
-  const custosAvulsos = db.custos.reduce((s, c) => s + c.valor, 0);
-  const custosTotais = db.vendas.reduce(
-    (s, v) => s + v.custoPeca + v.embalagem + (v.valor * v.taxa / 100),
-    0
-  ) + custosAvulsos;
-
-  document.getElementById("kpi-hoje").textContent = brl(lucroHoje);
-  document.getElementById("kpi-mes").textContent = brl(lucroMes);
-  document.getElementById("kpi-total").textContent = brl(lucroTotal);
-  document.getElementById("kpi-faturamento").textContent = brl(faturamento);
-  document.getElementById("kpi-custos").textContent = brl(custosTotais);
-  document.getElementById("kpi-margem").textContent = faturamento
-    ? pct((lucroTotal / faturamento) * 100)
-    : "0,00%";
+  const setKpi = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  setKpi("kpi-hoje", brl(lucroHoje));
+  setKpi("kpi-mes", brl(lucroMes));
+  setKpi("kpi-total", brl(lucroTotal));
+  setKpi("kpi-faturamento", brl(faturamento));
+  setKpi("kpi-custos", brl(custosTotais));
+  setKpi("kpi-margem", faturamento ? pct((lucroTotal / faturamento) * 100) : "0,00%");
 
   /* Últimas 5 vendas */
   const tbUlt = document.querySelector("#tabela-ultimas-vendas tbody");
-  tbUlt.innerHTML = "";
-  db.vendas
-    .slice()
-    .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
-    .slice(0, 5)
-    .forEach(v => {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td>${v.data}</td>
-        <td>${v.pecaCodigo} — ${v.pecaNome}</td>
-        <td>${v.cliente}</td>
-        <td>${brl(v.valor)}</td>
-        <td><strong>${brl(v.lucroLiquido)}</strong></td>
-      `;
-      tbUlt.appendChild(tr);
-    });
+  if (tbUlt) {
+    tbUlt.innerHTML = "";
+    db.vendas
+      .slice()
+      .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
+      .slice(0, 5)
+      .forEach(v => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${v.data}</td>
+          <td>${v.pecaCodigo} — ${v.pecaNome}</td>
+          <td>${v.cliente}</td>
+          <td>${brl(v.valor)}</td>
+          <td><strong>${brl(v.lucroLiquido)}</strong></td>
+        `;
+        tbUlt.appendChild(tr);
+      });
+  }
 }
 
-/* ====== BACKUP ====== */
-function initBackup() {
+/* ====== 10. BACKUP LOCAL (JSON / CSV) ====== */
+function initBackupLocal() {
   document.getElementById("btn-export-json").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -387,6 +442,10 @@ function initBackup() {
           throw new Error("Arquivo inválido");
         }
         db = { ...db, ...imported };
+        db.config = {
+          Pix: 0, "Cartão": 3, Link: 3.5, Dinheiro: 0, embalagemPadrao: 0,
+          ...(db.config || {})
+        };
         salvar();
         alert("Backup importado com sucesso!");
       } catch (err) {
@@ -405,12 +464,12 @@ function initBackup() {
         v.pecaCodigo,
         v.pecaNome,
         v.cliente,
-        v.valor.toFixed(2).replace(".", ","),
+        (Number(v.valor) || 0).toFixed(2).replace(".", ","),
         v.modalidade,
         String(v.taxa).replace(".", ","),
-        v.embalagem.toFixed(2).replace(".", ","),
-        v.custoPeca.toFixed(2).replace(".", ","),
-        v.lucroLiquido.toFixed(2).replace(".", ",")
+        (Number(v.embalagem) || 0).toFixed(2).replace(".", ","),
+        (Number(v.custoPeca) || 0).toFixed(2).replace(".", ","),
+        (Number(v.lucroLiquido) || 0).toFixed(2).replace(".", ",")
       ])
     ];
     const csv = linhas.map(l => l.join(";")).join("\n");
@@ -422,37 +481,156 @@ function initBackup() {
   });
 }
 
-/* ====== INICIALIZAÇÃO ====== */
+/* ====== 11. SINCRONIZAÇÃO COM GOOGLE SHEETS ====== */
+function nuvemConfigurada() {
+  return GAS_URL && !GAS_URL.includes("COLE_AQUI");
+}
+
+/* Converte db.config (objeto) para lista chave/valor do Sheets */
+function configParaLinhas(cfg) {
+  return Object.keys(cfg).map(k => ({ chave: k, valor: cfg[k] }));
+}
+
+/* Converte lista chave/valor do Sheets para objeto */
+function linhasParaConfig(rows) {
+  const cfg = {};
+  (rows || []).forEach(r => {
+    if (r && r.chave !== undefined) cfg[r.chave] = Number(r.valor) || 0;
+  });
+  return cfg;
+}
+
+/* Envia tudo para a nuvem */
+async function syncNuvemEnviar(silencioso = false) {
+  if (!nuvemConfigurada()) {
+    setStatusNuvem("warn", "Nuvem: não configurada");
+    if (!silencioso) alert("Configure a URL do Apps Script no app.js (const GAS_URL).");
+    return false;
+  }
+
+  try {
+    setStatusNuvem("sync", "Nuvem: enviando...");
+
+    const payload = {
+      action: "sync",
+      data: {
+        pecas: db.pecas,
+        vendas: db.vendas,
+        lotes: db.lotes,
+        custos: db.custos,
+        config: configParaLinhas(db.config)
+      }
+    };
+
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify(payload)
+    });
+
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || "Erro desconhecido");
+
+    setStatusNuvem("ok", "Nuvem: sincronizado");
+    if (!silencioso) alert("Dados enviados para a nuvem com sucesso!");
+    return true;
+  } catch (err) {
+    console.warn("Erro ao enviar para a nuvem:", err);
+    setStatusNuvem("off", "Nuvem: sem conexão");
+    if (!silencioso) alert("Falha ao enviar para a nuvem: " + err.message);
+    return false;
+  }
+}
+
+/* Baixa tudo da nuvem */
+async function syncNuvemBaixar(silencioso = false) {
+  if (!nuvemConfigurada()) {
+    setStatusNuvem("warn", "Nuvem: não configurada");
+    if (!silencioso) alert("Configure a URL do Apps Script no app.js (const GAS_URL).");
+    return false;
+  }
+
+  try {
+    setStatusNuvem("sync", "Nuvem: baixando...");
+
+    const res = await fetch(GAS_URL + "?t=" + Date.now());
+    const json = await res.json();
+    if (!json.ok || !json.data) throw new Error(json.error || "Resposta inválida");
+
+    const cloud = json.data;
+    db.pecas = cloud.pecas || [];
+    db.vendas = cloud.vendas || [];
+    db.lotes = cloud.lotes || [];
+    db.custos = cloud.custos || [];
+    db.config = {
+      Pix: 0, "Cartão": 3, Link: 3.5, Dinheiro: 0, embalagemPadrao: 0,
+      ...linhasParaConfig(cloud.config)
+    };
+
+    salvarLocal();
+    setStatusNuvem("ok", "Nuvem: dados atualizados");
+    if (!silencioso) alert("Dados baixados da nuvem com sucesso!");
+    return true;
+  } catch (err) {
+    console.warn("Erro ao baixar da nuvem:", err);
+    setStatusNuvem("off", "Nuvem: sem conexão");
+    if (!silencioso) alert("Falha ao baixar da nuvem: " + err.message);
+    return false;
+  }
+}
+
+/* Debounce para não disparar várias requisições seguidas */
+function agendarSyncNuvem() {
+  if (!nuvemConfigurada()) {
+    setStatusNuvem("warn", "Nuvem: não configurada");
+    return;
+  }
+  clearTimeout(syncTimer);
+  setStatusNuvem("sync", "Nuvem: aguardando...");
+  syncTimer = setTimeout(() => {
+    syncNuvemEnviar(true);
+  }, SYNC_DEBOUNCE_MS);
+}
+
+function initBotoesNuvem() {
+  const btnPush = document.getElementById("btn-sync-push");
+  const btnPull = document.getElementById("btn-sync-pull");
+  if (btnPush) btnPush.addEventListener("click", () => syncNuvemEnviar(false));
+  if (btnPull) btnPull.addEventListener("click", () => syncNuvemBaixar(false));
+}
+
+/* ====== 12. INICIALIZAÇÃO ====== */
 function initDatasPadrao() {
-  document.getElementById("venda-data").value = hojeISO();
-  document.getElementById("lote-data").value = hojeISO();
-  document.getElementById("custo-data").value = hojeISO();
+  const dVenda = document.getElementById("venda-data");
+  const dLote = document.getElementById("lote-data");
+  const dCusto = document.getElementById("custo-data");
+  if (dVenda) dVenda.value = hojeISO();
+  if (dLote) dLote.value = hojeISO();
+  if (dCusto) dCusto.value = hojeISO();
+
   const emb = document.getElementById("venda-embalagem");
   if (emb) emb.value = db.config.embalagemPadrao || 0;
 }
 
-function initServiceWorker() {
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js").catch(err => {
-        console.warn("Service Worker não registrado:", err);
-      });
-    });
-  }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  carregar();
+document.addEventListener("DOMContentLoaded", async () => {
+  carregarLocal();
   initTabs();
   initForms();
-  initBackup();
+  initBackupLocal();
+  initBotoesNuvem();
   initDatasPadrao();
   renderTudo();
-  initServiceWorker();
-});
 
-function salvar() {
-  localStorage.setItem(LS_KEY, JSON.stringify(db));
-  renderTudo();
-  syncToCloud(); // ← adicionar esta linha
-}
+  if (nuvemConfigurada()) {
+    setStatusNuvem("sync", "Nuvem: conectando...");
+    // Tenta baixar da nuvem ao abrir (silencioso).
+    // Se a nuvem tiver dados, ela prevalece; se estiver vazia, mantém o local.
+    const ok = await syncNuvemBaixar(true);
+    if (!ok && db.pecas.length > 0) {
+      // Se a nuvem falhou mas há dados locais, tenta enviar
+      syncNuvemEnviar(true);
+    }
+  } else {
+    setStatusNuvem("warn", "Nuvem: não configurada");
+  }
+});
