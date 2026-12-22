@@ -1,13 +1,9 @@
 /* =========================================================
    FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
-   Inclui: Markup, Margem Líquida, Filtro por Mês, Gráfico,
-           Datas formatadas (dd/mm/aaaa) e Nuvem
    ========================================================= */
 
-/* ====== 1. CONFIGURAÇÃO DA NUVEM ======
-   Cole abaixo a sua URL do Web App do Google Apps Script (termina com /exec).
-*/
-const GAS_URL = "COLE_AQUI_A_URL_DO_SEU_WEB_APP";
+/* ====== 1. CONFIGURAÇÃO DA NUVEM ====== */
+const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
 
 /* ====== 2. CONSTANTES E HELPERS ====== */
 const LS_KEY = "fluture_db_v1";
@@ -21,7 +17,7 @@ const pct = v =>
 
 const hojeISO = () => new Date().toISOString().slice(0, 10);
 
-/* Formata data ISO (YYYY-MM-DD ou YYYY-MM-DDTHH:MM:SSZ) para dd/mm/aaaa */
+/* Converte YYYY-MM-DD ou YYYY-MM-DDTHH:MM:SSZ para DD/MM/YYYY */
 const formatarDataBR = (d) => {
   if (!d) return "";
   const s = String(d);
@@ -30,7 +26,7 @@ const formatarDataBR = (d) => {
   return s;
 };
 
-/* Extrai YYYY-MM de uma data (funciona com ISO completa) */
+/* Extrai YYYY-MM de uma data (aceita ISO completa) */
 const anoMes = (d) => {
   if (!d) return "";
   const s = String(d);
@@ -472,11 +468,6 @@ function renderTudo() {
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
 
-  const lucroHoje = db.vendas
-    .filter(v => formatarDataBR(v.data) === formatarDataBR(hoje) || anoMes(v.data) === mesAtual && v.data === hoje)
-    .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
-
-  /* Cálculo seguro do lucro de hoje: compara os 10 primeiros caracteres YYYY-MM-DD */
   const lucroHojeSeguro = db.vendas
     .filter(v => String(v.data || "").slice(0, 10) === hoje)
     .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
