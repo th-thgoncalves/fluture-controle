@@ -1,16 +1,16 @@
 /* =========================================================
    FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
+   Inclui: % Markup (Peças e Vendas) + Lucro Líquido + Margem
    ========================================================= */
 
 /* ====== 1. CONFIGURAÇÃO DA NUVEM ======
-   Cole abaixo a URL do seu Web App do Google Apps Script
-   (ela termina com /exec e deve estar implantada como "Qualquer pessoa").
+   Mantenha a sua URL do Google Apps Script já configurada abaixo.
 */
-const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
+const GAS_URL = "COLE_AQUI_A_URL_DO_SEU_WEB_APP";
 
 /* ====== 2. CONSTANTES E HELPERS ====== */
 const LS_KEY = "fluture_db_v1";
-const SYNC_DEBOUNCE_MS = 1200; // espera 1,2s após salvar antes de enviar à nuvem
+const SYNC_DEBOUNCE_MS = 1200;
 
 const brl = v =>
   (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -63,7 +63,6 @@ function carregarLocal() {
   }
 }
 
-/* Salva localmente e agenda sync com a nuvem */
 function salvar() {
   salvarLocal();
   agendarSyncNuvem();
@@ -76,13 +75,13 @@ function setStatusNuvem(estado, texto) {
   const box = document.getElementById("cloud-status");
   if (!dot || !txt || !box) return;
 
-  dot.className = "dot " + estado; // .ok, .off, .sync, .warn
+  dot.className = "dot " + estado;
   txt.textContent = texto;
   box.title = texto;
   nuvemOnline = estado === "ok";
 }
 
-/* ====== 5. REGRAS DE CUSTO ====== */
+/* ====== 5. REGRAS DE CUSTO E MARKUP ====== */
 function fretePorPeca(loteId) {
   const l = db.lotes.find(x => x.id === loteId);
   if (!l || !l.qtd) return 0;
@@ -95,6 +94,13 @@ function custoRealPeca(p) {
 
 function pecaVendida(pecaId) {
   return db.vendas.some(v => v.pecaId === pecaId);
+}
+
+/* Markup sobre o custo real (retorna null se custo <= 0) */
+function calcularMarkup(valorVenda, custoReal) {
+  const custo = Number(custoReal) || 0;
+  if (custo <= 0) return null;
+  return (((Number(valorVenda) || 0) - custo) / custo) * 100;
 }
 
 /* ====== 6. ABAS ====== */
@@ -197,6 +203,7 @@ function initForms() {
     const custo = custoRealPeca(peca);
     const valorTaxa = valor * (taxa / 100);
     const lucroLiquido = valor - custo - valorTaxa - embalagem;
+    const markup = calcularMarkup(valor, custo);
 
     db.vendas.push({
       id: Date.now().toString(),
@@ -210,6 +217,7 @@ function initForms() {
       taxa,
       embalagem,
       custoPeca: custo,
+      markup,
       lucroLiquido
     });
 
@@ -281,12 +289,16 @@ function renderTudo() {
       const nomeLote = p.loteId
         ? (db.lotes.find(l => l.id === p.loteId)?.desc || "")
         : "";
+      const custoReal = custoRealPeca(p);
+      const markupSug = calcularMarkup(p.preco, custoReal);
+
       tr.innerHTML = `
         <td>${p.codigo}</td>
         <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote}</small>` : ""}</td>
         <td>${brl(p.custo)}</td>
         <td>${brl(p.preco)}</td>
-        <td>${brl(custoRealPeca(p))}</td>
+        <td>${brl(custoReal)}</td>
+        <td>${markupSug === null ? "—" : pct(markupSug)}</td>
         <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
         <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
       `;
@@ -341,6 +353,12 @@ function renderTudo() {
       .forEach(v => {
         totValor += Number(v.valor) || 0;
         totLucro += Number(v.lucroLiquido) || 0;
+
+        const custo = Number(v.custoPeca) || 0;
+        const markup = (v.markup !== undefined && v.markup !== null)
+          ? Number(v.markup)
+          : calcularMarkup(v.valor, custo);
+
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td>${v.data}</td>
@@ -348,6 +366,7 @@ function renderTudo() {
           <td>${v.pecaNome}</td>
           <td>${v.cliente}</td>
           <td>${brl(v.valor)}</td>
+          <td>${markup === null || isNaN(markup) ? "—" : pct(markup)}</td>
           <td>${v.modalidade}</td>
           <td>${pct(v.taxa)}</td>
           <td>${brl(v.embalagem)}</td>
@@ -458,19 +477,26 @@ function initBackupLocal() {
 
   document.getElementById("btn-export-csv").addEventListener("click", () => {
     const linhas = [
-      ["Data", "Codigo", "Peca", "Cliente", "Valor", "Modalidade", "Taxa%", "Embalagem", "CustoPeca", "LucroLiquido"],
-      ...db.vendas.map(v => [
-        v.data,
-        v.pecaCodigo,
-        v.pecaNome,
-        v.cliente,
-        (Number(v.valor) || 0).toFixed(2).replace(".", ","),
-        v.modalidade,
-        String(v.taxa).replace(".", ","),
-        (Number(v.embalagem) || 0).toFixed(2).replace(".", ","),
-        (Number(v.custoPeca) || 0).toFixed(2).replace(".", ","),
-        (Number(v.lucroLiquido) || 0).toFixed(2).replace(".", ",")
-      ])
+      ["Data", "Codigo", "Peca", "Cliente", "Valor", "Markup%", "Modalidade", "Taxa%", "Embalagem", "CustoPeca", "LucroLiquido"],
+      ...db.vendas.map(v => {
+        const custo = Number(v.custoPeca) || 0;
+        const mk = (v.markup !== undefined && v.markup !== null)
+          ? Number(v.markup)
+          : calcularMarkup(v.valor, custo);
+        return [
+          v.data,
+          v.pecaCodigo,
+          v.pecaNome,
+          v.cliente,
+          (Number(v.valor) || 0).toFixed(2).replace(".", ","),
+          mk === null ? "" : mk.toFixed(2).replace(".", ","),
+          v.modalidade,
+          String(v.taxa).replace(".", ","),
+          (Number(v.embalagem) || 0).toFixed(2).replace(".", ","),
+          custo.toFixed(2).replace(".", ","),
+          (Number(v.lucroLiquido) || 0).toFixed(2).replace(".", ",")
+        ];
+      })
     ];
     const csv = linhas.map(l => l.join(";")).join("\n");
     const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
@@ -486,12 +512,10 @@ function nuvemConfigurada() {
   return GAS_URL && !GAS_URL.includes("COLE_AQUI");
 }
 
-/* Converte db.config (objeto) para lista chave/valor do Sheets */
 function configParaLinhas(cfg) {
   return Object.keys(cfg).map(k => ({ chave: k, valor: cfg[k] }));
 }
 
-/* Converte lista chave/valor do Sheets para objeto */
 function linhasParaConfig(rows) {
   const cfg = {};
   (rows || []).forEach(r => {
@@ -500,7 +524,6 @@ function linhasParaConfig(rows) {
   return cfg;
 }
 
-/* Envia tudo para a nuvem */
 async function syncNuvemEnviar(silencioso = false) {
   if (!nuvemConfigurada()) {
     setStatusNuvem("warn", "Nuvem: não configurada");
@@ -542,7 +565,6 @@ async function syncNuvemEnviar(silencioso = false) {
   }
 }
 
-/* Baixa tudo da nuvem */
 async function syncNuvemBaixar(silencioso = false) {
   if (!nuvemConfigurada()) {
     setStatusNuvem("warn", "Nuvem: não configurada");
@@ -579,7 +601,6 @@ async function syncNuvemBaixar(silencioso = false) {
   }
 }
 
-/* Debounce para não disparar várias requisições seguidas */
 function agendarSyncNuvem() {
   if (!nuvemConfigurada()) {
     setStatusNuvem("warn", "Nuvem: não configurada");
@@ -623,11 +644,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (nuvemConfigurada()) {
     setStatusNuvem("sync", "Nuvem: conectando...");
-    // Tenta baixar da nuvem ao abrir (silencioso).
-    // Se a nuvem tiver dados, ela prevalece; se estiver vazia, mantém o local.
     const ok = await syncNuvemBaixar(true);
     if (!ok && db.pecas.length > 0) {
-      // Se a nuvem falhou mas há dados locais, tenta enviar
       syncNuvemEnviar(true);
     }
   } else {
