@@ -1,10 +1,10 @@
 /* =========================================================
    FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
-   Inclui: % Markup (Peças e Vendas) + Lucro Líquido + Margem
+   Inclui: Markup, Margem Líquida, Filtro por Mês, Gráfico e Nuvem
    ========================================================= */
 
 /* ====== 1. CONFIGURAÇÃO DA NUVEM ======
-   Mantenha a sua URL do Google Apps Script já configurada abaixo.
+   Cole abaixo a sua URL do Web App do Google Apps Script (termina com /exec).
 */
 const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
 
@@ -20,6 +20,16 @@ const pct = v =>
 
 const hojeISO = () => new Date().toISOString().slice(0, 10);
 
+const nomeMesAno = ym => {
+  if (!ym || ym === "todos") return "Todos os meses";
+  const [ano, mes] = ym.split("-");
+  const meses = [
+    "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+    "Jul", "Ago", "Set", "Out", "Nov", "Dez"
+  ];
+  return `${meses[Number(mes) - 1]}/${ano}`;
+};
+
 let db = {
   pecas: [],
   vendas: [],
@@ -34,6 +44,7 @@ let db = {
   }
 };
 
+let filtroMesAtual = "todos";
 let syncTimer = null;
 let nuvemOnline = false;
 
@@ -81,7 +92,7 @@ function setStatusNuvem(estado, texto) {
   nuvemOnline = estado === "ok";
 }
 
-/* ====== 5. REGRAS DE CUSTO E MARKUP ====== */
+/* ====== 5. REGRAS DE CUSTO, MARKUP E MARGEM ====== */
 function fretePorPeca(loteId) {
   const l = db.lotes.find(x => x.id === loteId);
   if (!l || !l.qtd) return 0;
@@ -96,11 +107,23 @@ function pecaVendida(pecaId) {
   return db.vendas.some(v => v.pecaId === pecaId);
 }
 
-/* Markup sobre o custo real (retorna null se custo <= 0) */
 function calcularMarkup(valorVenda, custoReal) {
   const custo = Number(custoReal) || 0;
   if (custo <= 0) return null;
   return (((Number(valorVenda) || 0) - custo) / custo) * 100;
+}
+
+function calcularMargemLiquida(lucroLiquido, valorVenda) {
+  const valor = Number(valorVenda) || 0;
+  if (valor <= 0) return null;
+  return ((Number(lucroLiquido) || 0) / valor) * 100;
+}
+
+function classeMargem(valorPct) {
+  if (valorPct === null || isNaN(valorPct)) return "";
+  if (valorPct < 30) return "margem-baixa";
+  if (valorPct < 50) return "margem-media";
+  return "margem-alta";
 }
 
 /* ====== 6. ABAS ====== */
@@ -204,6 +227,7 @@ function initForms() {
     const valorTaxa = valor * (taxa / 100);
     const lucroLiquido = valor - custo - valorTaxa - embalagem;
     const markup = calcularMarkup(valor, custo);
+    const margemLiquida = calcularMargemLiquida(lucroLiquido, valor);
 
     db.vendas.push({
       id: Date.now().toString(),
@@ -218,6 +242,7 @@ function initForms() {
       embalagem,
       custoPeca: custo,
       markup,
+      margemLiquida,
       lucroLiquido
     });
 
@@ -228,6 +253,15 @@ function initForms() {
       db.config[document.getElementById("venda-modalidade").value] ?? 0;
     salvar();
   });
+
+  /* Filtro de mês no painel */
+  const selMes = document.getElementById("filtro-mes");
+  if (selMes) {
+    selMes.addEventListener("change", e => {
+      filtroMesAtual = e.target.value;
+      renderTudo();
+    });
+  }
 }
 
 /* ====== 8. EXCLUIR ====== */
@@ -267,6 +301,27 @@ function renderTudo() {
     });
   }
 
+  /* Filtro de meses */
+  const selMes = document.getElementById("filtro-mes");
+  if (selMes) {
+    const mesesDisponiveis = Array.from(
+      new Set(db.vendas.map(v => (v.data || "").slice(0, 7)).filter(Boolean))
+    ).sort().reverse();
+
+    selMes.innerHTML = '<option value="todos">Todos os meses</option>';
+    mesesDisponiveis.forEach(ym => {
+      const opt = document.createElement("option");
+      opt.value = ym;
+      opt.textContent = nomeMesAno(ym);
+      selMes.appendChild(opt);
+    });
+    selMes.value = filtroMesAtual;
+    if (!mesesDisponiveis.includes(filtroMesAtual) && filtroMesAtual !== "todos") {
+      filtroMesAtual = "todos";
+      selMes.value = "todos";
+    }
+  }
+
   /* Config inputs */
   ["Pix", "Cartão", "Link", "Dinheiro"].forEach(m => {
     const el = document.getElementById("taxa-" + m);
@@ -298,7 +353,7 @@ function renderTudo() {
         <td>${brl(p.custo)}</td>
         <td>${brl(p.preco)}</td>
         <td>${brl(custoReal)}</td>
-        <td>${markupSug === null ? "—" : pct(markupSug)}</td>
+        <td class="${classeMargem(markupSug)}">${markupSug === null ? "—" : pct(markupSug)}</td>
         <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
         <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
       `;
@@ -358,6 +413,9 @@ function renderTudo() {
         const markup = (v.markup !== undefined && v.markup !== null)
           ? Number(v.markup)
           : calcularMarkup(v.valor, custo);
+        const margem = (v.margemLiquida !== undefined && v.margemLiquida !== null)
+          ? Number(v.margemLiquida)
+          : calcularMargemLiquida(v.lucroLiquido, v.valor);
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
@@ -367,6 +425,7 @@ function renderTudo() {
           <td>${v.cliente}</td>
           <td>${brl(v.valor)}</td>
           <td>${markup === null || isNaN(markup) ? "—" : pct(markup)}</td>
+          <td class="${classeMargem(margem)}">${margem === null || isNaN(margem) ? "—" : pct(margem)}</td>
           <td>${v.modalidade}</td>
           <td>${pct(v.taxa)}</td>
           <td>${brl(v.embalagem)}</td>
@@ -382,6 +441,15 @@ function renderTudo() {
     if (totLEl) totLEl.textContent = brl(totLucro);
   }
 
+  /* Filtro aplicado para KPIs e gráfico */
+  const vendasFiltradas = filtroMesAtual === "todos"
+    ? db.vendas
+    : db.vendas.filter(v => (v.data || "").startsWith(filtroMesAtual));
+
+  const custosFiltrados = filtroMesAtual === "todos"
+    ? db.custos
+    : db.custos.filter(c => (c.data || "").startsWith(filtroMesAtual));
+
   /* KPIs Painel */
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
@@ -394,11 +462,11 @@ function renderTudo() {
     .filter(v => (v.data || "").startsWith(mesAtual))
     .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
 
-  const lucroTotal = db.vendas.reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
-  const faturamento = db.vendas.reduce((s, v) => s + (Number(v.valor) || 0), 0);
-  const custosAvulsos = db.custos.reduce((s, c) => s + (Number(c.valor) || 0), 0);
+  const lucroTotal = vendasFiltradas.reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
+  const faturamento = vendasFiltradas.reduce((s, v) => s + (Number(v.valor) || 0), 0);
+  const custosAvulsos = custosFiltrados.reduce((s, c) => s + (Number(c.valor) || 0), 0);
   const custosTotais =
-    db.vendas.reduce(
+    vendasFiltradas.reduce(
       (s, v) =>
         s +
         (Number(v.custoPeca) || 0) +
@@ -406,6 +474,20 @@ function renderTudo() {
         ((Number(v.valor) || 0) * (Number(v.taxa) || 0) / 100),
       0
     ) + custosAvulsos;
+
+  /* Markup médio ponderado pelo custo */
+  let somaCustos = 0, somaMarkupPonderado = 0;
+  vendasFiltradas.forEach(v => {
+    const custo = Number(v.custoPeca) || 0;
+    const mk = (v.markup !== undefined && v.markup !== null)
+      ? Number(v.markup)
+      : calcularMarkup(v.valor, custo);
+    if (custo > 0 && mk !== null && !isNaN(mk)) {
+      somaCustos += custo;
+      somaMarkupPonderado += mk * custo;
+    }
+  });
+  const markupMedio = somaCustos > 0 ? somaMarkupPonderado / somaCustos : null;
 
   const setKpi = (id, txt) => {
     const el = document.getElementById(id);
@@ -417,12 +499,13 @@ function renderTudo() {
   setKpi("kpi-faturamento", brl(faturamento));
   setKpi("kpi-custos", brl(custosTotais));
   setKpi("kpi-margem", faturamento ? pct((lucroTotal / faturamento) * 100) : "0,00%");
+  setKpi("kpi-markup-medio", markupMedio === null ? "—" : pct(markupMedio));
 
-  /* Últimas 5 vendas */
+  /* Últimas 5 vendas (respeitando filtro) */
   const tbUlt = document.querySelector("#tabela-ultimas-vendas tbody");
   if (tbUlt) {
     tbUlt.innerHTML = "";
-    db.vendas
+    vendasFiltradas
       .slice()
       .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
       .slice(0, 5)
@@ -438,6 +521,43 @@ function renderTudo() {
         tbUlt.appendChild(tr);
       });
   }
+
+  /* Gráfico por mês */
+  renderGraficoMeses();
+}
+
+/* ====== 9.1 GRÁFICO DE BARRAS POR MÊS ====== */
+function renderGraficoMeses() {
+  const container = document.getElementById("grafico-meses");
+  if (!container) return;
+
+  const porMes = {};
+  db.vendas.forEach(v => {
+    const ym = (v.data || "").slice(0, 7);
+    if (!ym) return;
+    porMes[ym] = (porMes[ym] || 0) + (Number(v.lucroLiquido) || 0);
+  });
+
+  const meses = Object.keys(porMes).sort();
+  if (meses.length === 0) {
+    container.innerHTML = `<p class="vazio">Sem vendas registradas ainda.</p>`;
+    return;
+  }
+
+  const maxLucro = Math.max(...meses.map(m => porMes[m]), 0) || 1;
+
+  container.innerHTML = meses.map(ym => {
+    const lucro = porMes[ym];
+    const altura = Math.max(6, Math.round((Math.max(lucro, 0) / maxLucro) * 100));
+    const destaque = ym === filtroMesAtual ? "barra-destaque" : "";
+    return `
+      <div class="barra-mes">
+        <span class="valor-mes">${brl(lucro)}</span>
+        <div class="barra ${destaque}" style="height:${altura}px" title="${nomeMesAno(ym)}: ${brl(lucro)}"></div>
+        <span class="label-mes">${nomeMesAno(ym)}</span>
+      </div>
+    `;
+  }).join("");
 }
 
 /* ====== 10. BACKUP LOCAL (JSON / CSV) ====== */
@@ -477,12 +597,15 @@ function initBackupLocal() {
 
   document.getElementById("btn-export-csv").addEventListener("click", () => {
     const linhas = [
-      ["Data", "Codigo", "Peca", "Cliente", "Valor", "Markup%", "Modalidade", "Taxa%", "Embalagem", "CustoPeca", "LucroLiquido"],
+      ["Data", "Codigo", "Peca", "Cliente", "Valor", "Markup%", "MargemLiquida%", "Modalidade", "Taxa%", "Embalagem", "CustoPeca", "LucroLiquido"],
       ...db.vendas.map(v => {
         const custo = Number(v.custoPeca) || 0;
         const mk = (v.markup !== undefined && v.markup !== null)
           ? Number(v.markup)
           : calcularMarkup(v.valor, custo);
+        const mg = (v.margemLiquida !== undefined && v.margemLiquida !== null)
+          ? Number(v.margemLiquida)
+          : calcularMargemLiquida(v.lucroLiquido, v.valor);
         return [
           v.data,
           v.pecaCodigo,
@@ -490,6 +613,7 @@ function initBackupLocal() {
           v.cliente,
           (Number(v.valor) || 0).toFixed(2).replace(".", ","),
           mk === null ? "" : mk.toFixed(2).replace(".", ","),
+          mg === null ? "" : mg.toFixed(2).replace(".", ","),
           v.modalidade,
           String(v.taxa).replace(".", ","),
           (Number(v.embalagem) || 0).toFixed(2).replace(".", ","),
