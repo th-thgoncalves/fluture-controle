@@ -1,12 +1,13 @@
 /* =========================================================
    FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
-   Inclui: Markup, Margem Líquida, Filtro por Mês, Gráfico e Nuvem
+   Inclui: Markup, Margem Líquida, Filtro por Mês, Gráfico,
+           Datas formatadas (dd/mm/aaaa) e Nuvem
    ========================================================= */
 
 /* ====== 1. CONFIGURAÇÃO DA NUVEM ======
    Cole abaixo a sua URL do Web App do Google Apps Script (termina com /exec).
 */
-const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
+const GAS_URL = "COLE_AQUI_A_URL_DO_SEU_WEB_APP";
 
 /* ====== 2. CONSTANTES E HELPERS ====== */
 const LS_KEY = "fluture_db_v1";
@@ -19,6 +20,23 @@ const pct = v =>
   (Number(v) || 0).toFixed(2).replace(".", ",") + "%";
 
 const hojeISO = () => new Date().toISOString().slice(0, 10);
+
+/* Formata data ISO (YYYY-MM-DD ou YYYY-MM-DDTHH:MM:SSZ) para dd/mm/aaaa */
+const formatarDataBR = (d) => {
+  if (!d) return "";
+  const s = String(d);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return s;
+};
+
+/* Extrai YYYY-MM de uma data (funciona com ISO completa) */
+const anoMes = (d) => {
+  if (!d) return "";
+  const s = String(d);
+  const m = s.match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}` : "";
+};
 
 const nomeMesAno = ym => {
   if (!ym || ym === "todos") return "Todos os meses";
@@ -296,7 +314,7 @@ function renderTudo() {
     db.lotes.forEach(l => {
       const opt = document.createElement("option");
       opt.value = l.id;
-      opt.textContent = `${l.desc} (${l.data})`;
+      opt.textContent = `${l.desc} (${formatarDataBR(l.data)})`;
       selLote.appendChild(opt);
     });
   }
@@ -305,7 +323,7 @@ function renderTudo() {
   const selMes = document.getElementById("filtro-mes");
   if (selMes) {
     const mesesDisponiveis = Array.from(
-      new Set(db.vendas.map(v => (v.data || "").slice(0, 7)).filter(Boolean))
+      new Set(db.vendas.map(v => anoMes(v.data)).filter(Boolean))
     ).sort().reverse();
 
     selMes.innerHTML = '<option value="todos">Todos os meses</option>';
@@ -349,7 +367,7 @@ function renderTudo() {
 
       tr.innerHTML = `
         <td>${p.codigo}</td>
-        <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote}</small>` : ""}</td>
+        <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote} • Compra: ${formatarDataBR(p.dataCompra)}</small>` : ""}</td>
         <td>${brl(p.custo)}</td>
         <td>${brl(p.preco)}</td>
         <td>${brl(custoReal)}</td>
@@ -368,7 +386,7 @@ function renderTudo() {
     db.lotes.forEach(l => {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td>${l.data}</td>
+        <td>${formatarDataBR(l.data)}</td>
         <td>${l.desc}</td>
         <td>${brl(l.frete)}</td>
         <td>${l.qtd}</td>
@@ -386,7 +404,7 @@ function renderTudo() {
     db.custos.forEach(c => {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td>${c.data}</td>
+        <td>${formatarDataBR(c.data)}</td>
         <td>${c.tipo}</td>
         <td>${c.desc}</td>
         <td>${brl(c.valor)}</td>
@@ -410,16 +428,16 @@ function renderTudo() {
         totLucro += Number(v.lucroLiquido) || 0;
 
         const custo = Number(v.custoPeca) || 0;
-        const markup = (v.markup !== undefined && v.markup !== null)
+        const markup = (v.markup !== undefined && v.markup !== null && v.markup !== "")
           ? Number(v.markup)
           : calcularMarkup(v.valor, custo);
-        const margem = (v.margemLiquida !== undefined && v.margemLiquida !== null)
+        const margem = (v.margemLiquida !== undefined && v.margemLiquida !== null && v.margemLiquida !== "")
           ? Number(v.margemLiquida)
           : calcularMargemLiquida(v.lucroLiquido, v.valor);
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${v.data}</td>
+          <td>${formatarDataBR(v.data)}</td>
           <td>${v.pecaCodigo}</td>
           <td>${v.pecaNome}</td>
           <td>${v.cliente}</td>
@@ -444,22 +462,27 @@ function renderTudo() {
   /* Filtro aplicado para KPIs e gráfico */
   const vendasFiltradas = filtroMesAtual === "todos"
     ? db.vendas
-    : db.vendas.filter(v => (v.data || "").startsWith(filtroMesAtual));
+    : db.vendas.filter(v => anoMes(v.data) === filtroMesAtual);
 
   const custosFiltrados = filtroMesAtual === "todos"
     ? db.custos
-    : db.custos.filter(c => (c.data || "").startsWith(filtroMesAtual));
+    : db.custos.filter(c => anoMes(c.data) === filtroMesAtual);
 
   /* KPIs Painel */
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
 
   const lucroHoje = db.vendas
-    .filter(v => v.data === hoje)
+    .filter(v => formatarDataBR(v.data) === formatarDataBR(hoje) || anoMes(v.data) === mesAtual && v.data === hoje)
+    .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
+
+  /* Cálculo seguro do lucro de hoje: compara os 10 primeiros caracteres YYYY-MM-DD */
+  const lucroHojeSeguro = db.vendas
+    .filter(v => String(v.data || "").slice(0, 10) === hoje)
     .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
 
   const lucroMes = db.vendas
-    .filter(v => (v.data || "").startsWith(mesAtual))
+    .filter(v => anoMes(v.data) === mesAtual)
     .reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
 
   const lucroTotal = vendasFiltradas.reduce((s, v) => s + (Number(v.lucroLiquido) || 0), 0);
@@ -479,7 +502,7 @@ function renderTudo() {
   let somaCustos = 0, somaMarkupPonderado = 0;
   vendasFiltradas.forEach(v => {
     const custo = Number(v.custoPeca) || 0;
-    const mk = (v.markup !== undefined && v.markup !== null)
+    const mk = (v.markup !== undefined && v.markup !== null && v.markup !== "")
       ? Number(v.markup)
       : calcularMarkup(v.valor, custo);
     if (custo > 0 && mk !== null && !isNaN(mk)) {
@@ -493,7 +516,7 @@ function renderTudo() {
     const el = document.getElementById(id);
     if (el) el.textContent = txt;
   };
-  setKpi("kpi-hoje", brl(lucroHoje));
+  setKpi("kpi-hoje", brl(lucroHojeSeguro));
   setKpi("kpi-mes", brl(lucroMes));
   setKpi("kpi-total", brl(lucroTotal));
   setKpi("kpi-faturamento", brl(faturamento));
@@ -512,7 +535,7 @@ function renderTudo() {
       .forEach(v => {
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${v.data}</td>
+          <td>${formatarDataBR(v.data)}</td>
           <td>${v.pecaCodigo} — ${v.pecaNome}</td>
           <td>${v.cliente}</td>
           <td>${brl(v.valor)}</td>
@@ -533,7 +556,7 @@ function renderGraficoMeses() {
 
   const porMes = {};
   db.vendas.forEach(v => {
-    const ym = (v.data || "").slice(0, 7);
+    const ym = anoMes(v.data);
     if (!ym) return;
     porMes[ym] = (porMes[ym] || 0) + (Number(v.lucroLiquido) || 0);
   });
@@ -600,14 +623,14 @@ function initBackupLocal() {
       ["Data", "Codigo", "Peca", "Cliente", "Valor", "Markup%", "MargemLiquida%", "Modalidade", "Taxa%", "Embalagem", "CustoPeca", "LucroLiquido"],
       ...db.vendas.map(v => {
         const custo = Number(v.custoPeca) || 0;
-        const mk = (v.markup !== undefined && v.markup !== null)
+        const mk = (v.markup !== undefined && v.markup !== null && v.markup !== "")
           ? Number(v.markup)
           : calcularMarkup(v.valor, custo);
-        const mg = (v.margemLiquida !== undefined && v.margemLiquida !== null)
+        const mg = (v.margemLiquida !== undefined && v.margemLiquida !== null && v.margemLiquida !== "")
           ? Number(v.margemLiquida)
           : calcularMargemLiquida(v.lucroLiquido, v.valor);
         return [
-          v.data,
+          formatarDataBR(v.data),
           v.pecaCodigo,
           v.pecaNome,
           v.cliente,
