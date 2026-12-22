@@ -358,3 +358,79 @@ tfoot td {
   color: var(--dourado-claro) !important;
   border: 1px solid var(--dourado) !important;
 }
+
+/* ===== Filtro de mês no painel ===== */
+.filtro-periodo {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+.filtro-periodo label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--dourado-claro);
+  font-weight: 600;
+}
+.filtro-periodo select {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dourado);
+  background: var(--vinho-card);
+  color: var(--dourado-claro);
+  font-size: 0.88rem;
+}
+
+/* ===== Cores de alerta para margem/markup ===== */
+.margem-baixa { color: #b91c1c; font-weight: 700; }
+.margem-media { color: #b45309; font-weight: 700; }
+.margem-alta  { color: #15803d; font-weight: 700; }
+
+/* ===== Gráfico de barras por mês ===== */
+.grafico-meses {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  background: var(--vinho-card);
+  border: 1px solid var(--dourado);
+  border-radius: var(--radius);
+  padding: 18px 16px 10px;
+  min-height: 170px;
+  overflow-x: auto;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow);
+}
+.grafico-meses .vazio {
+  color: var(--dourado-claro);
+  opacity: 0.8;
+  font-size: 0.9rem;
+  margin: auto;
+}
+.barra-mes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 68px;
+}
+.barra {
+  width: 38px;
+  background: linear-gradient(180deg, var(--dourado-claro), var(--dourado));
+  border-radius: 6px 6px 0 0;
+  transition: height 0.3s ease;
+}
+.barra-destaque {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.valor-mes {
+  font-size: 0.7rem;
+  color: var(--dourado-claro);
+  white-space: nowrap;
+}
+.label-mes {
+  font-size: 0.75rem;
+  color: var(--texto-claro);
+  font-weight: 600;
+}
