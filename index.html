@@ -27,6 +27,15 @@
     </nav>
   </header>
 
+  <!-- Banner de aviso de nuvem (aparece só quando necessário) -->
+  <div id="banner-nuvem" class="banner-nuvem hidden">
+    <span id="banner-nuvem-texto">⚠️ Dados da nuvem podem estar desatualizados.</span>
+    <div class="banner-nuvem-acoes">
+      <button type="button" class="btn btn-outline" id="banner-btn-baixar">☁️ Baixar da nuvem</button>
+      <button type="button" class="btn btn-outline" id="banner-btn-fechar">✖ Fechar</button>
+    </div>
+  </div>
+
   <main>
     <!-- ===== PAINEL ===== -->
     <section id="dashboard" class="tab active">
@@ -205,6 +214,21 @@
       </form>
     </section>
   </main>
+
+  <!-- ===== MODAL DE AVISO INTELIGENTE ===== -->
+  <div id="modal-nuvem" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-nuvem-titulo">
+    <div class="modal-box">
+      <h3 id="modal-nuvem-titulo">☁️ Verificação da nuvem</h3>
+      <p id="modal-nuvem-msg">
+        Não foi possível baixar os dados mais recentes da nuvem.
+        Para evitar lançamentos em cima de dados desatualizados, recomendamos baixar antes de continuar.
+      </p>
+      <div class="modal-acoes">
+        <button type="button" class="btn" id="modal-btn-baixar">☁️ Baixar agora</button>
+        <button type="button" class="btn btn-outline" id="modal-btn-continuar">Continuar com dados locais</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>
