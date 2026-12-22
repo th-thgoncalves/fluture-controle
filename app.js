@@ -1,5 +1,6 @@
 /* =========================================================
    FLUTURE SEMIJOIAS — CONTROLE FINANCEIRO + NUVEM (app.js)
+   Estoque por unidade (SKU repetível) + Custo variável + Nuvem
    ========================================================= */
 
 /* ====== 1. CONFIGURAÇÃO DA NUVEM ====== */
@@ -140,6 +141,15 @@ function classeMargem(valorPct) {
   return "margem-alta";
 }
 
+/* Gera um ID interno sequencial (#0001, #0002...) */
+function gerarIdInterno() {
+  const maxId = db.pecas.reduce((max, p) => {
+    const n = parseInt(String(p.id || "0").replace(/\D/g, ""), 10) || 0;
+    return n > max ? n : max;
+  }, 0);
+  return String(maxId + 1).padStart(4, "0");
+}
+
 /* ====== 6. ABAS ====== */
 function initTabs() {
   document.querySelectorAll(".tabs button").forEach(btn => {
@@ -155,24 +165,34 @@ function initTabs() {
 
 /* ====== 7. FORMULÁRIOS ====== */
 function initForms() {
-  /* Peça */
+  /* Peça (SKU repetível + quantidade) */
   document.getElementById("form-peca").addEventListener("submit", e => {
     e.preventDefault();
     const codigo = document.getElementById("peca-codigo").value.trim().toUpperCase();
+    const nome = document.getElementById("peca-nome").value.trim();
+    const custo = Number(document.getElementById("peca-custo").value) || 0;
+    const preco = Number(document.getElementById("peca-preco").value) || 0;
+    const qtd = Math.max(1, parseInt(document.getElementById("peca-qtd").value, 10) || 1);
+    const loteId = document.getElementById("peca-lote").value || null;
+    const dataCompra = document.getElementById("peca-data").value || hojeISO();
+
     if (!codigo) return alert("Informe o código da peça.");
-    if (db.pecas.some(p => p.codigo === codigo)) {
-      return alert("Já existe uma peça com esse código.");
+
+    // Cria "qtd" unidades com o mesmo SKU e custo, cada uma com ID interno próprio
+    for (let i = 0; i < qtd; i++) {
+      db.pecas.push({
+        id: gerarIdInterno(),
+        codigo,
+        nome,
+        custo,
+        preco,
+        loteId,
+        dataCompra
+      });
     }
-    db.pecas.push({
-      id: Date.now().toString(),
-      codigo,
-      nome: document.getElementById("peca-nome").value.trim(),
-      custo: Number(document.getElementById("peca-custo").value) || 0,
-      preco: Number(document.getElementById("peca-preco").value) || 0,
-      loteId: document.getElementById("peca-lote").value || null,
-      dataCompra: document.getElementById("peca-data").value || hojeISO()
-    });
+
     e.target.reset();
+    document.getElementById("peca-qtd").value = 1;
     salvar();
   });
 
@@ -180,7 +200,7 @@ function initForms() {
   document.getElementById("form-lote").addEventListener("submit", e => {
     e.preventDefault();
     db.lotes.push({
-      id: Date.now().toString(),
+      id: "L" + Date.now().toString(),
       desc: document.getElementById("lote-desc").value.trim(),
       data: document.getElementById("lote-data").value,
       frete: Number(document.getElementById("lote-frete").value) || 0,
@@ -195,7 +215,7 @@ function initForms() {
   document.getElementById("form-custo").addEventListener("submit", e => {
     e.preventDefault();
     db.custos.push({
-      id: Date.now().toString(),
+      id: "C" + Date.now().toString(),
       data: document.getElementById("custo-data").value,
       tipo: document.getElementById("custo-tipo").value,
       desc: document.getElementById("custo-desc").value.trim(),
@@ -230,8 +250,8 @@ function initForms() {
     e.preventDefault();
     const pecaId = document.getElementById("venda-peca").value;
     const peca = db.pecas.find(p => p.id === pecaId);
-    if (!peca) return alert("Selecione uma peça.");
-    if (pecaVendida(pecaId)) return alert("Essa peça já foi vendida!");
+    if (!peca) return alert("Selecione uma peça do estoque.");
+    if (pecaVendida(pecaId)) return alert("Essa unidade já foi vendida!");
 
     const valor = Number(document.getElementById("venda-valor").value) || 0;
     const taxa = Number(document.getElementById("venda-taxa").value) || 0;
@@ -244,7 +264,7 @@ function initForms() {
     const margemLiquida = calcularMargemLiquida(lucroLiquido, valor);
 
     db.vendas.push({
-      id: Date.now().toString(),
+      id: "V" + Date.now().toString(),
       data: document.getElementById("venda-data").value,
       pecaId,
       pecaCodigo: peca.codigo,
@@ -290,7 +310,7 @@ window.excluirItem = function (tipo, id) {
 
 /* ====== 9. RENDERIZAÇÃO ====== */
 function renderTudo() {
-  /* Selects */
+  /* Select de peças disponíveis (não vendidas) */
   const selPeca = document.getElementById("venda-peca");
   if (selPeca) {
     selPeca.innerHTML = '<option value="">— escolha —</option>';
@@ -298,7 +318,7 @@ function renderTudo() {
       if (!pecaVendida(p.id)) {
         const opt = document.createElement("option");
         opt.value = p.id;
-        opt.textContent = `${p.codigo} — ${p.nome} (${brl(p.preco)})`;
+        opt.textContent = `#${p.id} | ${p.codigo} — ${p.nome} (${brl(p.preco)})`;
         selPeca.appendChild(opt);
       }
     });
@@ -352,27 +372,32 @@ function renderTudo() {
   const tbPecas = document.querySelector("#tabela-pecas tbody");
   if (tbPecas) {
     tbPecas.innerHTML = "";
-    db.pecas.forEach(p => {
-      const tr = document.createElement("tr");
-      const vendida = pecaVendida(p.id);
-      const nomeLote = p.loteId
-        ? (db.lotes.find(l => l.id === p.loteId)?.desc || "")
-        : "";
-      const custoReal = custoRealPeca(p);
-      const markupSug = calcularMarkup(p.preco, custoReal);
+    // Ordena por ID decrescente para ver as compras mais recentes primeiro
+    db.pecas
+      .slice()
+      .sort((a, b) => String(b.id).localeCompare(String(a.id)))
+      .forEach(p => {
+        const tr = document.createElement("tr");
+        const vendida = pecaVendida(p.id);
+        const nomeLote = p.loteId
+          ? (db.lotes.find(l => l.id === p.loteId)?.desc || "")
+          : "";
+        const custoReal = custoRealPeca(p);
+        const markupSug = calcularMarkup(p.preco, custoReal);
 
-      tr.innerHTML = `
-        <td>${p.codigo}</td>
-        <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote} • Compra: ${formatarDataBR(p.dataCompra)}</small>` : ""}</td>
-        <td>${brl(p.custo)}</td>
-        <td>${brl(p.preco)}</td>
-        <td>${brl(custoReal)}</td>
-        <td class="${classeMargem(markupSug)}">${markupSug === null ? "—" : pct(markupSug)}</td>
-        <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
-        <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
-      `;
-      tbPecas.appendChild(tr);
-    });
+        tr.innerHTML = `
+          <td>#${p.id}</td>
+          <td>${p.codigo}</td>
+          <td>${p.nome}${nomeLote ? `<br><small style="color:#666">Lote: ${nomeLote} • Compra: ${formatarDataBR(p.dataCompra)}</small>` : ""}</td>
+          <td>${brl(p.custo)}</td>
+          <td>${brl(p.preco)}</td>
+          <td>${brl(custoReal)}</td>
+          <td class="${classeMargem(markupSug)}">${markupSug === null ? "—" : pct(markupSug)}</td>
+          <td><span class="badge ${vendida ? "badge-ok" : "badge-pend"}">${vendida ? "Vendida" : "Em estoque"}</span></td>
+          <td class="acoes"><button onclick="excluirItem('peca','${p.id}')">🗑️</button></td>
+        `;
+        tbPecas.appendChild(tr);
+      });
   }
 
   /* Tabela Lotes */
