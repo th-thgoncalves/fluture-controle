@@ -6,7 +6,7 @@
 /* ====== 1. CONFIGURAÇÃO DA NUVEM ======
    Mantenha a sua URL do Google Apps Script já configurada abaixo.
 */
-const GAS_URL = "COLE_AQUI_A_URL_DO_SEU_WEB_APP";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbw9quotDRIT_9qerAIcLOyzESf46VbBj_NE1ceoUATUZ4656ALKiNSP1yGX7tciYC-2/exec";
 
 /* ====== 2. CONSTANTES E HELPERS ====== */
 const LS_KEY = "fluture_db_v1";
