@@ -30,6 +30,14 @@
   <main>
     <!-- ===== PAINEL ===== -->
     <section id="dashboard" class="tab active">
+      <div class="filtro-periodo">
+        <label>Ver mês:
+          <select id="filtro-mes">
+            <option value="todos">Todos os meses</option>
+          </select>
+        </label>
+      </div>
+
       <div class="cards">
         <div class="card"><span>Lucro hoje</span><strong id="kpi-hoje">R$ 0,00</strong></div>
         <div class="card"><span>Lucro no mês</span><strong id="kpi-mes">R$ 0,00</strong></div>
@@ -37,7 +45,11 @@
         <div class="card"><span>Faturamento total</span><strong id="kpi-faturamento">R$ 0,00</strong></div>
         <div class="card"><span>Custos totais</span><strong id="kpi-custos">R$ 0,00</strong></div>
         <div class="card"><span>Margem líquida</span><strong id="kpi-margem">0,00%</strong></div>
+        <div class="card"><span>Markup médio</span><strong id="kpi-markup-medio">0,00%</strong></div>
       </div>
+
+      <h2>Resumo por mês</h2>
+      <div id="grafico-meses" class="grafico-meses"></div>
 
       <h2>Últimas vendas</h2>
       <table id="tabela-ultimas-vendas">
@@ -87,8 +99,9 @@
         <thead>
           <tr>
             <th>Data</th><th>Cód.</th><th>Peça</th><th>Cliente</th>
-            <th>Valor</th><th>% Markup</th><th>Modalidade</th><th>Taxa</th>
-            <th>Embal.</th><th>Lucro líq.</th><th>Ações</th>
+            <th>Valor</th><th>% Markup</th><th>% Margem líq.</th>
+            <th>Modalidade</th><th>Taxa</th><th>Embal.</th>
+            <th>Lucro líq.</th><th>Ações</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -96,7 +109,7 @@
           <tr>
             <td colspan="4"><strong>Total</strong></td>
             <td id="total-vendas-valor"></td>
-            <td colspan="4"></td>
+            <td colspan="5"></td>
             <td id="total-vendas-lucro"></td>
             <td></td>
           </tr>
